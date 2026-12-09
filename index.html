@@ -1,7 +1,5 @@
 
 
-
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -9,98 +7,174 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>TruckRoute Companion</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
 * { box-sizing: border-box; }
 body {
+  margin: 0;
   background: #101827;
   color: white;
   font-family: -apple-system, Arial, sans-serif;
-  margin: auto;
-  padding: 16px;
-  max-width: 650px;
 }
-h1 { color: #60a5fa; font-size: 28px; }
-h2 { font-size: 22px; }
+header {
+  padding: 16px;
+  background: #172554;
+}
+h1 {
+  font-size: 24px;
+  margin: 0;
+}
+h2 { font-size: 20px; }
 section {
+  margin: 12px;
+  padding: 15px;
   background: #1e293b;
-  padding: 18px;
-  margin-bottom: 16px;
-  border-radius: 14px;
+  border-radius: 12px;
 }
 label {
   display: block;
   margin-top: 12px;
-  font-weight: bold;
 }
 input, button {
   width: 100%;
-  padding: 15px;
+  padding: 14px;
   margin-top: 8px;
-  border-radius: 8px;
-  font-size: 18px;
-  border: 1px solid #64748b;
+  border-radius: 9px;
+  font-size: 17px;
 }
 input {
   background: #0f172a;
   color: white;
+  border: 1px solid #64748b;
 }
 button {
   background: #2563eb;
   color: white;
+  border: none;
   font-weight: bold;
 }
 button:disabled { opacity: .5; }
-.gps { background: #15803d; }
-.stop { background: #b91c1c; }
+.green { background: #15803d; }
+.red { background: #b91c1c; }
+#map {
+  height: 48vh;
+  min-height: 300px;
+  width: 100%;
+}
+#nextTurn {
+  background: #14532d;
+  padding: 18px;
+  font-size: 23px;
+  font-weight: bold;
+}
+#turnDistance {
+  font-size: 30px;
+  margin-bottom: 8px;
+}
+.dashboard {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: #172554;
+  text-align: center;
+  padding: 15px 4px;
+}
+.metric {
+  font-size: 23px;
+  font-weight: bold;
+}
+.small {
+  font-size: 12px;
+  color: #cbd5e1;
+}
 .warning {
   color: #fbbf24;
   font-size: 14px;
   line-height: 1.5;
 }
-#result {
+#status {
+  padding: 12px;
   white-space: pre-wrap;
-  line-height: 1.6;
-  font-size: 18px;
 }
-details summary {
-  font-size: 22px;
+#directions {
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+summary {
+  font-size: 19px;
   font-weight: bold;
-  cursor: pointer;
 }
 a { color: #60a5fa; }
+.leaflet-container a {
+  color: #2563eb;
+}
 </style>
 </head>
-
 <body>
 
+<header>
 <h1>🚛 TruckRoute Companion</h1>
-<p>Version 0.2 — Address Search</p>
+<div class="small">Version 0.3 — Experimental GPS Navigation</div>
+</header>
+
+<div id="nextTurn">
+<div id="turnDistance">--</div>
+<div id="instruction">Enter your destination</div>
+</div>
+
+<div id="map"></div>
+
+<div class="dashboard">
+<div>
+<div id="speed" class="metric">--</div>
+<div class="small">MPH</div>
+</div>
+<div>
+<div id="remaining" class="metric">--</div>
+<div class="small">Miles remaining</div>
+</div>
+<div>
+<div id="eta" class="metric">--</div>
+<div class="small">Estimated arrival</div>
+</div>
+</div>
+
+<div id="status" role="status">Ready to plan a route.</div>
 
 <section>
 <h2>Plan Your Route</h2>
 
 <label>Starting address</label>
-<input id="start" type="text"
-placeholder="Street address, city, state">
+<input id="start" placeholder="Street address, city, state">
 
-<button class="gps" id="gps"
-onclick="getLocation()">
+<button class="green" onclick="getLocation()">
 Use My Current Location
 </button>
 
 <label>Destination address</label>
-<input id="destination" type="text"
-placeholder="Street address, city, state">
+<input id="destination" placeholder="Street address, city, state">
 
-<button id="calculate"
-onclick="calculateRoute()">
+<button id="calculate" onclick="calculateRoute()">
 Calculate Truck Route
 </button>
 
+<button id="navigate" class="green" disabled
+onclick="startNavigation()">
+Start Navigation
+</button>
+
+<button id="reroute" disabled onclick="reroute()">
+Reroute From Current Location
+</button>
+
+<button class="red" onclick="stopNavigation()">
+Stop Navigation
+</button>
+
 <p class="warning">
-Address and GPS information will be sent
-to external mapping services when
-calculating a route.
+Addresses, GPS coordinates and truck dimensions
+are sent to external mapping services when
+requesting routes.
 </p>
 </section>
 
@@ -109,28 +183,22 @@ calculating a route.
 <summary>Truck Settings</summary>
 
 <label>Height (inches)</label>
-<input id="height" type="number"
-value="162" min="1">
+<input id="height" type="number" value="162" min="1">
 
 <label>Width (inches)</label>
-<input id="width" type="number"
-value="102" min="1">
+<input id="width" type="number" value="102" min="1">
 
 <label>Gross weight (lbs)</label>
-<input id="weight" type="number"
-value="80000" min="1">
+<input id="weight" type="number" value="80000" min="1">
 
 <label>Trailer length (feet)</label>
-<input id="trailer" type="number"
-value="53" min="1">
+<input id="trailer" type="number" value="53" min="1">
 
 <label>Overall length (feet)</label>
-<input id="length" type="number"
-value="72" min="1">
+<input id="length" type="number" value="72" min="1">
 
 <p class="warning">
-Confirm actual overall length before
-calculating a route.
+Confirm actual overall length and vehicle dimensions.
 </p>
 
 <button onclick="saveProfile()">
@@ -140,31 +208,25 @@ Save Truck Settings
 </section>
 
 <section>
-<h2>Route Results</h2>
-
-<div id="result">
-Enter your destination to begin.
-</div>
-
-<button onclick="speakRoute()">
+<details>
+<summary>Route Overview and Directions</summary>
+<div id="directions">No route calculated.</div>
+<button onclick="readDirections()">
 Read Directions Aloud
 </button>
-
-<button class="stop"
-onclick="speechSynthesis.cancel()">
-Stop Voice
-</button>
+</details>
 </section>
 
+<section>
 <p class="warning">
-Experimental truck route planner.
-Not yet suitable for live navigation.
-Map data may omit bridge clearances,
-weight limits and truck restrictions.
-Always obey posted road signs.
+Experimental navigation only. GPS positioning,
+turn prompts and route estimates may be inaccurate.
+Truck restrictions may be missing. Do not rely
+on this app as your primary navigation system.
+Always obey posted road signs. Keep Safari open
+during navigation. Operate controls only while parked.
 </p>
-
-<p>
+<p class="small">
 Routing: Valhalla<br>
 Address search: Nominatim<br>
 Map data:
@@ -172,145 +234,203 @@ Map data:
 © OpenStreetMap contributors
 </a>
 </p>
+</section>
 
 <script>
-
 const el = id => document.getElementById(id);
-
 const fields = [
-  "height",
-  "width",
-  "weight",
-  "trailer",
-  "length"
+  "height","width","weight","trailer","length"
 ];
 
-let routeSpeech = "";
-let lastLookup = 0;
+let routePoints = [];
+let maneuvers = [];
+let cumulative = [];
+let routeMiles = 0;
+let routeSeconds = 0;
+let routeLine = null;
+let gpsMarker = null;
+let gpsAccuracy = null;
+let watchId = null;
+let currentPosition = null;
+let destinationPoint = null;
 let calculating = false;
+let lastLookup = 0;
+let spoken = new Set();
 let addressCache = {};
+let offRouteCount = 0;
+let wakeLock = null;
+let lastProgress = 0;
+let routeSpeech = "";
+
+const map = L.map("map").setView([39.8,-98.6],4);
+
+L.tileLayer(
+  "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  {
+    maxZoom: 19,
+    attribution: "© OpenStreetMap contributors"
+  }
+).addTo(map);
 
 try {
   addressCache = JSON.parse(
     localStorage.getItem("addressCache")
   ) || {};
-} catch (e) {}
 
-function saveProfile() {
-  const profile = {};
-
-  fields.forEach(id => {
-    profile[id] = el(id).value;
-  });
-
-  try {
-    localStorage.setItem(
-      "truckProfile",
-      JSON.stringify(profile)
-    );
-
-    alert("Truck settings saved.");
-  } catch (e) {
-    alert("Unable to save settings.");
-  }
-}
-
-try {
   const saved = JSON.parse(
     localStorage.getItem("truckProfile")
   );
 
   if (saved) {
     fields.forEach(id => {
-      if (saved[id]) {
-        el(id).value = saved[id];
-      }
+      if (saved[id]) el(id).value = saved[id];
     });
   }
-} catch (e) {}
+} catch(e) {}
+
+function status(message) {
+  el("status").textContent = message;
+}
+
+function saveProfile() {
+  const profile = {};
+  fields.forEach(id => {
+    profile[id] = el(id).value;
+  });
+  try {
+    localStorage.setItem(
+      "truckProfile",
+      JSON.stringify(profile)
+    );
+    alert("Truck settings saved.");
+  } catch(e) {
+    alert("Unable to save settings.");
+  }
+}
+
+function speak(message) {
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const voice = new SpeechSynthesisUtterance(message);
+  voice.lang = "en-US";
+  voice.rate = 0.95;
+  speechSynthesis.speak(voice);
+}
+
+function readDirections() {
+  if (routeSpeech) speak(routeSpeech);
+  else alert("Calculate a route first.");
+}
+
+function updateMarker(position, center) {
+  const point = [
+    position.coords.latitude,
+    position.coords.longitude
+  ];
+
+  if (!gpsMarker) {
+    gpsMarker = L.circleMarker(point,{
+      radius: 10,
+      color: "#ffffff",
+      weight: 3,
+      fillColor: "#2563eb",
+      fillOpacity: 1
+    }).addTo(map);
+  } else {
+    gpsMarker.setLatLng(point);
+  }
+
+  if (!gpsAccuracy) {
+    gpsAccuracy = L.circle(point,{
+      radius: position.coords.accuracy,
+      color: "#60a5fa",
+      weight: 1,
+      fillOpacity: 0.12
+    }).addTo(map);
+  } else {
+    gpsAccuracy.setLatLng(point);
+    gpsAccuracy.setRadius(position.coords.accuracy);
+  }
+
+  if (center) map.panTo(point);
+
+  const speed = position.coords.speed;
+
+  el("speed").textContent =
+    speed !== null && Number.isFinite(speed)
+    ? Math.round(speed * 2.236936)
+    : "--";
+}
 
 function getLocation() {
-
   if (!navigator.geolocation) {
-    alert("GPS is unavailable.");
+    status("GPS is unavailable.");
     return;
   }
 
-  el("gps").disabled = true;
-  el("gps").textContent = "Finding location...";
+  status("Finding your current location...");
 
   navigator.geolocation.getCurrentPosition(
-
     position => {
+      currentPosition = position;
+
       el("start").value =
-        position.coords.latitude.toFixed(6)
-        + ", " +
+        position.coords.latitude.toFixed(6) +
+        ", " +
         position.coords.longitude.toFixed(6);
 
-      el("gps").disabled = false;
-      el("gps").textContent =
-        "Current Location Found";
-    },
+      updateMarker(position,false);
 
-    error => {
-      alert("GPS error: " + error.message);
-      el("gps").disabled = false;
-      el("gps").textContent =
-        "Use My Current Location";
-    },
+      map.setView([
+        position.coords.latitude,
+        position.coords.longitude
+      ],15);
 
+      status("Current location found.");
+    },
+    error => status("GPS error: " + error.message),
     {
       enableHighAccuracy: true,
       timeout: 20000,
       maximumAge: 0
     }
-
   );
 }
 
 async function fetchJSON(url) {
-
   const controller = new AbortController();
-
   const timer = setTimeout(
-    () => controller.abort(),
-    25000
+    () => controller.abort(),30000
   );
 
   try {
-
-    const response = await fetch(url, {
+    const response = await fetch(url,{
       signal: controller.signal
     });
 
     if (!response.ok) {
       throw new Error(
-        "Server returned error " +
-        response.status
+        "Server returned " + response.status
       );
     }
 
     return await response.json();
-
   } finally {
     clearTimeout(timer);
   }
 }
 
 async function coordinates(value) {
-
   value = value.trim();
 
   if (!value) {
-    throw new Error(
-      "Please enter a starting location and destination."
-    );
+    throw new Error("Enter an address.");
   }
 
   const parts = value.split(",")
     .map(s => s.trim());
 
-  const [lat, lon] = parts.map(Number);
+  const [lat,lon] = parts.map(Number);
 
   if (
     parts.length === 2 &&
@@ -320,45 +440,37 @@ async function coordinates(value) {
     Math.abs(lat) <= 90 &&
     Math.abs(lon) <= 180
   ) {
-    return {lat, lon};
+    return {lat,lon};
   }
 
   const key = value.toLowerCase();
 
   if (addressCache[key]) {
+    const cached = addressCache[key];
 
-    const saved = addressCache[key];
-
-    if (!confirm(
-      "Confirm location:\n\n" +
-      saved.display_name
+    if (confirm(
+      "Confirm address:\n" + cached.display_name
     )) {
-      throw new Error("Address cancelled.");
+      return {
+        lat: Number(cached.lat),
+        lon: Number(cached.lon)
+      };
     }
-
-    return {
-      lat: Number(saved.lat),
-      lon: Number(saved.lon)
-    };
   }
 
   const delay = Math.max(
-    0,
-    1100 - (Date.now() - lastLookup)
+    0,1100-(Date.now()-lastLookup)
   );
 
   await new Promise(
-    resolve => setTimeout(resolve, delay)
+    resolve => setTimeout(resolve,delay)
   );
 
   lastLookup = Date.now();
 
   const url =
     "https://nominatim.openstreetmap.org/search" +
-    "?format=jsonv2" +
-    "&limit=5" +
-    "&countrycodes=us" +
-    "&q=" +
+    "?format=jsonv2&limit=5&countrycodes=us&q=" +
     encodeURIComponent(value);
 
   const results = await fetchJSON(url);
@@ -369,117 +481,158 @@ async function coordinates(value) {
     );
   }
 
-  let match = null;
-
   for (const candidate of results) {
-
     if (confirm(
       "Is this the correct location?\n\n" +
       candidate.display_name
     )) {
-      match = candidate;
-      break;
+      addressCache[key] = candidate;
+
+      try {
+        localStorage.setItem(
+          "addressCache",
+          JSON.stringify(addressCache)
+        );
+      } catch(e) {}
+
+      return {
+        lat: Number(candidate.lat),
+        lon: Number(candidate.lon)
+      };
     }
   }
 
-  if (!match) {
-    throw new Error(
-      "No address selected."
-    );
-  }
-
-  addressCache[key] = {
-    lat: match.lat,
-    lon: match.lon,
-    display_name: match.display_name
-  };
-
-  try {
-    localStorage.setItem(
-      "addressCache",
-      JSON.stringify(addressCache)
-    );
-  } catch (e) {}
-
-  return {
-    lat: Number(match.lat),
-    lon: Number(match.lon)
-  };
+  throw new Error("No address selected.");
 }
 
-async function calculateRoute() {
+function decodePolyline(encoded) {
+  let index = 0;
+  let lat = 0;
+  let lon = 0;
+  const points = [];
 
-  if (calculating) return;
+  function readValue() {
+    let result = 0;
+    let shift = 0;
+    let b;
 
-  const output = el("result");
-  const button = el("calculate");
+    do {
+      if (index >= encoded.length) {
+        throw new Error("Invalid route geometry.");
+      }
 
-  routeSpeech = "";
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 31) << shift;
+      shift += 5;
+    } while (b >= 32);
 
-  if ("speechSynthesis" in window) {
-    speechSynthesis.cancel();
+    return (result & 1)
+      ? ~(result >> 1)
+      : result >> 1;
   }
 
-  const profile = Object.fromEntries(
+  while (index < encoded.length) {
+    lat += readValue();
+    lon += readValue();
+
+    points.push([
+      lat / 1000000,
+      lon / 1000000
+    ]);
+  }
+
+  return points;
+}
+
+function distanceMeters(a,b) {
+  return map.distance(a,b);
+}
+
+function truckProfile() {
+  const p = Object.fromEntries(
     fields.map(id => [
-      id,
-      Number(el(id).value)
+      id,Number(el(id).value)
     ])
   );
 
+  if (Object.values(p).some(
+    v => !Number.isFinite(v) || v <= 0
+  )) {
+    throw new Error("Check truck settings.");
+  }
+
+  if (p.length < p.trailer) {
+    throw new Error("Check overall truck length.");
+  }
+
+  return p;
+}
+
+async function calculateRoute(useGPS = false) {
+  if (calculating) return;
+
+  calculating = true;
+  el("calculate").disabled = true;
+  el("navigate").disabled = true;
+  el("reroute").disabled = true;
+
+  stopNavigation(false);
+
   try {
-
-    if (Object.values(profile).some(
-      v => !Number.isFinite(v) || v <= 0
-    )) {
-      throw new Error(
-        "Check your truck settings."
-      );
-    }
-
-    if (profile.length < profile.trailer) {
-      throw new Error(
-        "Check your overall vehicle length."
-      );
-    }
+    const profile = truckProfile();
 
     if (!confirm(
-      "Confirm truck dimensions:\n\n" +
+      "Send route information to mapping services?\n\n" +
       "Height: " + profile.height + " inches\n" +
       "Width: " + profile.width + " inches\n" +
       "Weight: " + profile.weight + " lbs\n" +
-      "Overall length: " + profile.length + " feet\n\n" +
-      "Send locations to mapping services?"
+      "Overall length: " + profile.length + " feet"
     )) {
+      status("Route calculation cancelled.");
       return;
     }
 
-    calculating = true;
-    button.disabled = true;
+    status("Finding starting location...");
 
-    output.textContent =
-      "Finding starting location...";
+    let start;
 
-    const start = await coordinates(
-      el("start").value
-    );
+    if (useGPS) {
+      const position = await new Promise(
+        (resolve,reject) =>
+          navigator.geolocation.getCurrentPosition(
+            resolve,reject,{
+              enableHighAccuracy:true,
+              timeout:20000,
+              maximumAge:0
+            }
+          )
+      );
 
-    output.textContent =
-      "Finding destination...";
+      currentPosition = position;
+      start = {
+        lat: position.coords.latitude,
+        lon: position.coords.longitude
+      };
 
-    const destination = await coordinates(
-      el("destination").value
-    );
+      el("start").value =
+        start.lat.toFixed(6) + ", " +
+        start.lon.toFixed(6);
 
-    output.textContent =
-      "Calculating truck route...";
+    } else {
+      start = await coordinates(el("start").value);
+    }
+
+    status("Finding destination...");
+
+    const destination = useGPS && destinationPoint
+      ? destinationPoint
+      : await coordinates(el("destination").value);
+
+    status("Calculating truck route...");
 
     const request = {
-
-      locations: [start, destination],
-
+      locations: [start,destination],
       costing: "truck",
-
       costing_options: {
         truck: {
           height: profile.height * 0.0254,
@@ -488,121 +641,449 @@ async function calculateRoute() {
           length: profile.length * 0.3048
         }
       },
-
       units: "miles",
       alternates: 1
-
     };
 
     const url =
       "https://valhalla1.openstreetmap.de/route?json=" +
-      encodeURIComponent(
-        JSON.stringify(request)
-      );
+      encodeURIComponent(JSON.stringify(request));
 
     const data = await fetchJSON(url);
 
-    if (!data.trip || !data.trip.summary) {
-      throw new Error(
-        "No truck route returned."
-      );
+    if (!data.trip || !data.trip.legs) {
+      throw new Error("No truck route returned.");
     }
 
-    const trip = data.trip;
+    const newPoints = [];
+    const newManeuvers = [];
 
-    const minutes = Math.round(
-      trip.summary.time / 60
-    );
+    for (const leg of data.trip.legs) {
+      const points = decodePolyline(leg.shape);
+      const offset = newPoints.length;
 
-    const distance =
-      trip.summary.length.toFixed(1);
+      for (const m of leg.maneuvers || []) {
+        newManeuvers.push({
+          instruction: m.instruction,
+          verbal: m.verbal_pre_transition_instruction
+            || m.instruction,
+          index: offset + m.begin_shape_index
+        });
+      }
 
-    const directions = trip.legs.flatMap(
-      leg => leg.maneuvers.map(
-        maneuver => maneuver.instruction
-      )
-    );
-
-    let result =
-      "PRIMARY TRUCK ROUTE\n\n" +
-      "Distance: " + distance + " miles\n" +
-      "Travel time: " +
-      Math.floor(minutes / 60) + " hr " +
-      minutes % 60 + " min\n";
-
-    if (data.alternates) {
-
-      data.alternates.forEach((alt, i) => {
-
-        if (alt.trip && alt.trip.summary) {
-
-          result +=
-            "\nALTERNATIVE ROUTE " +
-            (i + 1) + "\n" +
-            alt.trip.summary.length.toFixed(1) +
-            " miles\n" +
-            Math.round(
-              alt.trip.summary.time / 60
-            ) +
-            " minutes\n";
-        }
-      });
+      newPoints.push(...points);
     }
 
-    result += "\nPRIMARY ROUTE DIRECTIONS\n\n";
+    if (newPoints.length < 2) {
+      throw new Error("Incomplete route geometry.");
+    }
 
-    result += directions.map(
-      (direction, i) =>
-        (i + 1) + ". " + direction
-    ).join("\n\n");
+    routePoints = newPoints;
+    maneuvers = newManeuvers;
+    destinationPoint = destination;
 
-    output.textContent = result;
+    routeMiles = data.trip.summary.length;
+    routeSeconds = data.trip.summary.time;
+
+    cumulative = [0];
+
+    for (let i=1;i<routePoints.length;i++) {
+      cumulative[i] = cumulative[i-1] +
+        distanceMeters(
+          routePoints[i-1],routePoints[i]
+        );
+    }
+
+    if (routeLine) map.removeLayer(routeLine);
+
+    routeLine = L.polyline(routePoints,{
+      color: "#2563eb",
+      weight: 7,
+      opacity: 0.9
+    }).addTo(map);
+
+    map.fitBounds(routeLine.getBounds(),{
+      padding:[25,25]
+    });
+
+    lastProgress = 0;
+    spoken.clear();
+    offRouteCount = 0;
+
+    el("remaining").textContent =
+      routeMiles.toFixed(1);
+
+    updateETA(routeSeconds);
+
+    el("instruction").textContent =
+      "Route ready. Start navigation.";
+
+    el("turnDistance").textContent =
+      routeMiles.toFixed(1) + " mi";
+
+    let overview =
+      "Primary truck route: " +
+      routeMiles.toFixed(1) + " miles\n" +
+      "Estimated time: " +
+      Math.round(routeSeconds/60) + " minutes\n";
+
+    for (const [i,alt] of
+      (data.alternates || []).entries()) {
+
+      if (alt.trip && alt.trip.summary) {
+        overview +=
+          "\nAlternative " + (i+1) + ": " +
+          alt.trip.summary.length.toFixed(1) +
+          " miles, " +
+          Math.round(alt.trip.summary.time/60) +
+          " minutes\n";
+      }
+    }
+
+    const directions = maneuvers.map(
+      (m,i) => (i+1) + ". " + m.instruction
+    );
+
+    el("directions").textContent =
+      overview + "\n" + directions.join("\n\n");
 
     routeSpeech =
-      "Estimated truck route, " +
-      distance + " miles. " +
-      "Estimated travel time, " +
-      minutes + " minutes. " +
-      directions.join(". ");
+      "Estimated route, " +
+      routeMiles.toFixed(1) +
+      " miles. " +
+      maneuvers.map(m=>m.instruction).join(". ");
 
-  } catch (error) {
+    status(
+      "Route calculated. Verify it against your Garmin."
+    );
 
-    output.textContent =
-      "Route unavailable: " +
-      error.message;
+    el("navigate").disabled = false;
+    el("reroute").disabled = false;
+
+  } catch(error) {
+    status("Route unavailable: " + error.message);
+    routePoints = [];
+    maneuvers = [];
+    destinationPoint = null;
+
+    if (routeLine) {
+      map.removeLayer(routeLine);
+      routeLine = null;
+    }
+
+    el("instruction").textContent = "Route unavailable";
+    el("turnDistance").textContent = "--";
+    el("remaining").textContent = "--";
+    el("eta").textContent = "--";
+    el("directions").textContent = "No active route.";
+    routeSpeech = "";
 
   } finally {
-
     calculating = false;
-    button.disabled = false;
-
+    el("calculate").disabled = false;
   }
 }
 
-function speakRoute() {
+function updateETA(seconds) {
+  el("eta").textContent =
+    new Date(Date.now()+seconds*1000)
+      .toLocaleTimeString([],{
+        hour:"numeric",
+        minute:"2-digit"
+      });
+}
 
-  if (!routeSpeech) {
+function nearestRoutePoint(point) {
+  const p = map.project(L.latLng(point),18);
+  let bestDistance = Infinity;
+  let bestProgress = 0;
+
+  for (let i=1;i<routePoints.length;i++) {
+    const a = map.project(
+      L.latLng(routePoints[i-1]),18
+    );
+    const b = map.project(
+      L.latLng(routePoints[i]),18
+    );
+
+    const dx = b.x-a.x;
+    const dy = b.y-a.y;
+    const denominator = dx*dx+dy*dy;
+
+    const t = denominator
+      ? Math.max(0,Math.min(1,
+        ((p.x-a.x)*dx+(p.y-a.y)*dy)/denominator
+      ))
+      : 0;
+
+    const projected = L.point(
+      a.x+t*dx,a.y+t*dy
+    );
+
+    const matched = map.unproject(projected,18);
+    const distance = map.distance(point,matched);
+
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestProgress =
+        cumulative[i-1] +
+        t*(cumulative[i]-cumulative[i-1]);
+    }
+  }
+
+  return {
+    distance:bestDistance,
+    progress:bestProgress
+  };
+}
+
+function navigationUpdate(position) {
+  currentPosition = position;
+  updateMarker(position,true);
+
+  if (routePoints.length < 2) return;
+
+  if (
+    position.coords.accuracy > 50 ||
+    Date.now()-position.timestamp > 15000
+  ) {
+    status("GPS signal uncertain. Check Garmin.");
+    return;
+  }
+
+  const point = [
+    position.coords.latitude,
+    position.coords.longitude
+  ];
+
+  const match = nearestRoutePoint(point);
+
+  if (match.distance > 100) {
+    offRouteCount++;
+
+    status(
+      "Possibly off route. Check Garmin. " +
+      "Reroute when safely parked."
+    );
+
+    if (offRouteCount === 3) {
+      speak(
+        "Possible route deviation. " +
+        "Check your primary navigation."
+      );
+    }
+
+    return;
+  }
+
+  offRouteCount = 0;
+
+  if (
+    lastProgress > 0 &&
+    Math.abs(match.progress-lastProgress) > 1000
+  ) {
+    status("Route position uncertain. Check Garmin.");
+    return;
+  }
+
+  lastProgress = match.progress;
+
+  const total = cumulative[cumulative.length-1];
+
+  const remainingMeters = Math.max(
+    0,total-match.progress
+  );
+
+  const fraction = total
+    ? remainingMeters/total
+    : 0;
+
+  el("remaining").textContent =
+    (routeMiles*fraction).toFixed(1);
+
+  updateETA(routeSeconds*fraction);
+
+  const end = routePoints[routePoints.length-1];
+
+  if (
+    remainingMeters < 35 &&
+    distanceMeters(point,end) < 35
+  ) {
+    el("instruction").textContent =
+      "Near your destination";
+
+    el("turnDistance").textContent = "0 mi";
+
+    stopNavigation(false);
+    speak("You are near your destination.");
+    status("Navigation ended near destination.");
+    return;
+  }
+
+  const next = maneuvers.findIndex(m =>
+    Number.isFinite(cumulative[m.index]) &&
+    cumulative[m.index] > match.progress + 12
+  );
+
+  if (next < 0) {
+    el("instruction").textContent =
+      "Continue toward destination";
+    return;
+  }
+
+  const maneuver = maneuvers[next];
+
+  const meters = Math.max(
+    0,cumulative[maneuver.index]-match.progress
+  );
+
+  const miles = meters/1609.344;
+  const feet = Math.round(meters*3.28084/50)*50;
+
+  el("turnDistance").textContent =
+    miles >= 0.2
+    ? miles.toFixed(1)+" mi"
+    : Math.max(50,feet)+" ft";
+
+  el("instruction").textContent =
+    maneuver.instruction;
+
+  status("Experimental GPS guidance active.");
+
+  let stage = null;
+  let message = "";
+
+  if (meters <= 100) {
+    stage = "near";
+    message =
+      "Coming up shortly. " + maneuver.verbal;
+
+  } else if (meters <= 400) {
+    stage = "quarter";
+    message =
+      "In approximately one quarter mile. " +
+      maneuver.verbal;
+
+  } else if (meters <= 1609) {
+    stage = "mile";
+    message =
+      "In approximately one mile. " +
+      maneuver.verbal;
+  }
+
+  if (stage) {
+    const key = next+"-"+stage;
+
+    if (!spoken.has(key)) {
+      spoken.add(key);
+
+      if (stage === "near") {
+        spoken.add(next+"-quarter");
+        spoken.add(next+"-mile");
+      }
+
+      if (stage === "quarter") {
+        spoken.add(next+"-mile");
+      }
+
+      speak(message);
+    }
+  }
+}
+
+async function requestWakeLock() {
+  if ("wakeLock" in navigator) {
+    try {
+      wakeLock =
+        await navigator.wakeLock.request("screen");
+    } catch(e) {}
+  }
+}
+
+function startNavigation() {
+  if (calculating || watchId !== null) return;
+
+  if (routePoints.length < 2) {
     alert("Calculate a route first.");
     return;
   }
 
-  if (!("speechSynthesis" in window)) {
-    alert("Voice guidance is unavailable.");
+  if (!navigator.geolocation) {
+    status("GPS is unavailable.");
     return;
   }
 
-  speechSynthesis.cancel();
+  spoken.clear();
+  offRouteCount = 0;
+  lastProgress = 0;
 
-  const voice =
-    new SpeechSynthesisUtterance(routeSpeech);
+  speak(
+    "Experimental navigation started. " +
+    "Continue using your Garmin."
+  );
 
-  voice.lang = "en-US";
-  voice.rate = 0.95;
+  map.setZoom(16);
+  requestWakeLock();
 
-  speechSynthesis.speak(voice);
+  watchId = navigator.geolocation.watchPosition(
+    navigationUpdate,
+    error => {
+      status(
+        "GPS error: " + error.message +
+        ". Check your Garmin."
+      );
+    },
+    {
+      enableHighAccuracy:true,
+      maximumAge:0,
+      timeout:20000
+    }
+  );
+
+  status("Waiting for live GPS position...");
 }
 
-</script>
+function stopNavigation(announce = true) {
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
 
+  if (wakeLock) {
+    wakeLock.release().catch(()=>{});
+    wakeLock = null;
+  }
+
+  if ("speechSynthesis" in window) {
+    speechSynthesis.cancel();
+  }
+
+  if (announce) {
+    status("Navigation stopped.");
+    speak("Navigation stopped.");
+  }
+}
+
+async function reroute() {
+  if (!destinationPoint) {
+    alert("Calculate a route first.");
+    return;
+  }
+
+  await calculateRoute(true);
+}
+
+document.addEventListener(
+  "visibilitychange",()=>{
+    if (
+      document.visibilityState === "visible" &&
+      watchId !== null
+    ) {
+      requestWakeLock();
+      status("Checking live GPS position...");
+    }
+  }
+);
+</script>
 </body>
 </html>
