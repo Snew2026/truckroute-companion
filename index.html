@@ -1,0 +1,457 @@
+
+
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<title>TruckRoute Companion</title>
+
+<style>
+
+* { box-sizing: border-box; }
+
+body {
+
+  background: #101827;
+
+  color: white;
+
+  font-family: -apple-system, Arial, sans-serif;
+
+  margin: auto;
+
+  padding: 18px;
+
+  max-width: 650px;
+
+}
+
+h1 { color: #60a5fa; font-size: 28px; }
+
+section {
+
+  background: #1e293b;
+
+  padding: 18px;
+
+  margin-bottom: 16px;
+
+  border-radius: 14px;
+
+}
+
+label { display: block; margin-top: 12px; }
+
+input, button {
+
+  width: 100%;
+
+  padding: 14px;
+
+  margin-top: 8px;
+
+  border-radius: 8px;
+
+  font-size: 18px;
+
+  border: 1px solid #64748b;
+
+}
+
+input { background: #0f172a; color: white; }
+
+button {
+
+  background: #2563eb;
+
+  color: white;
+
+  font-weight: bold;
+
+}
+
+button:disabled { opacity: .5; }
+
+.warning { color: #fbbf24; font-size: 14px; }
+
+#result { white-space: pre-wrap; line-height: 1.6; }
+
+</style>
+
+</head>
+
+<body>
+
+<h1>🚛 TruckRoute Companion</h1>
+
+<p>Version 0.1 — Truck Routing Prototype</p>
+
+<section>
+
+<h2>Truck Profile</h2>
+
+<label>Height (inches)</label>
+
+<input id="height" type="number" value="162" min="1">
+
+<label>Width (inches)</label>
+
+<input id="width" type="number" value="102" min="1">
+
+<label>Gross weight (lbs)</label>
+
+<input id="weight" type="number" value="80000" min="1">
+
+<label>Trailer length (feet)</label>
+
+<input id="trailer" type="number" value="53" min="1">
+
+<label>Overall length (feet) — confirm actual length</label>
+
+<input id="length" type="number" value="72" min="1">
+
+<button onclick="saveProfile()">Save Truck Profile</button>
+
+</section>
+
+<section>
+
+<h2>Plan a Test Route</h2>
+
+<p>Enter latitude and longitude separated by a comma.</p>
+
+<label>Starting coordinates</label>
+
+<input id="start" placeholder="Latitude, longitude">
+
+<button onclick="getLocation()">Use Current Location</button>
+
+<label>Destination coordinates</label>
+
+<input id="destination" placeholder="Latitude, longitude">
+
+<button id="calculate" onclick="calculateRoute()">
+
+Calculate Truck Route
+
+</button>
+
+</section>
+
+<section>
+
+<h2>Route Results</h2>
+
+<div id="result">No route calculated yet.</div>
+
+<button onclick="speakRoute()">Read Route Preview</button>
+
+<button onclick="speechSynthesis.cancel()">Stop Voice</button>
+
+</section>
+
+<p class="warning">
+
+Experimental route planning only. Truck restrictions
+
+may be missing. Not approved for live navigation.
+
+Always obey posted restrictions and verify your route.
+
+</p>
+
+<p>Routing: Valhalla. Map data:
+
+<a style="color:#60a5fa"
+
+href="https://www.openstreetmap.org/copyright">
+
+© OpenStreetMap contributors
+
+</a>.</p>
+
+<script>
+
+const el = id => document.getElementById(id);
+
+const fields = ["height","width","weight","trailer","length"];
+
+let routeSpeech = "";
+
+function saveProfile() {
+
+  const profile = {};
+
+  fields.forEach(id => profile[id] = el(id).value);
+
+  localStorage.setItem("truckProfile", JSON.stringify(profile));
+
+  alert("Truck profile saved.");
+
+}
+
+try {
+
+  const saved = JSON.parse(localStorage.getItem("truckProfile"));
+
+  if (saved) fields.forEach(id => {
+
+    if (saved[id]) el(id).value = saved[id];
+
+  });
+
+} catch (e) {}
+
+function getLocation() {
+
+  if (!navigator.geolocation) {
+
+    alert("GPS is unavailable.");
+
+    return;
+
+  }
+
+  navigator.geolocation.getCurrentPosition(
+
+    position => {
+
+      el("start").value =
+
+        position.coords.latitude.toFixed(6) + ", " +
+
+        position.coords.longitude.toFixed(6);
+
+    },
+
+    error => alert(error.message),
+
+    {enableHighAccuracy:true, timeout:15000}
+
+  );
+
+}
+
+function coordinates(value) {
+
+  const parts = value.split(",").map(s => s.trim());
+
+  const [lat, lon] = parts.map(Number);
+
+  if (parts.length !== 2 || parts.some(s => !s) ||
+
+      !Number.isFinite(lat) || !Number.isFinite(lon) ||
+
+      Math.abs(lat)>90 || Math.abs(lon)>180) {
+
+    throw new Error("Enter valid latitude and longitude.");
+
+  }
+
+  return {lat, lon};
+
+}
+
+async function calculateRoute() {
+
+  routeSpeech = "";
+
+  speechSynthesis.cancel();
+
+  const output = el("result");
+
+  const button = el("calculate");
+
+  try {
+
+    const start = coordinates(el("start").value);
+
+    const destination = coordinates(el("destination").value);
+
+    const profile = Object.fromEntries(
+
+      fields.map(id => [id, Number(el(id).value)])
+
+    );
+
+    if (Object.values(profile).some(v =>
+
+      !Number.isFinite(v) || v <= 0)) {
+
+      throw new Error("Check your truck dimensions and weight.");
+
+    }
+
+    if (profile.length < profile.trailer) {
+
+      throw new Error("Check your overall vehicle length.");
+
+    }
+
+    if (!confirm("Send coordinates and truck dimensions to the public Valhalla test server?")) return;
+
+    button.disabled = true;
+
+    output.textContent = "Calculating test route...";
+
+    const request = {
+
+      locations: [start, destination],
+
+      costing: "truck",
+
+      costing_options: {
+
+        truck: {
+
+          height: profile.height * 0.0254,
+
+          width: profile.width * 0.0254,
+
+          weight: profile.weight * 0.00045359237,
+
+          length: profile.length * 0.3048
+
+        }
+
+      },
+
+      units: "miles",
+
+      alternates: 1
+
+    };
+
+    const url =
+
+      "https://valhalla1.openstreetmap.de/route?json=" +
+
+      encodeURIComponent(JSON.stringify(request));
+
+    const response = await fetch(url, {
+
+      headers: {"X-Client-Id":"TruckRoute-Companion-Prototype"},
+
+      signal: AbortSignal.timeout(20000)
+
+    });
+
+    if (!response.ok) {
+
+      throw new Error("Routing server returned " + response.status);
+
+    }
+
+    const data = await response.json();
+
+    if (!data.trip || !data.trip.summary) {
+
+      throw new Error("No truck route returned.");
+
+    }
+
+    const trip = data.trip;
+
+    const minutes = Math.round(trip.summary.time / 60);
+
+    const distance = trip.summary.length.toFixed(1);
+
+    const directions = trip.legs.flatMap(leg =>
+
+      leg.maneuvers.map(m => m.instruction)
+
+    );
+
+    let result =
+
+      "TRUCK ROUTE ESTIMATE\n\n" +
+
+      distance + " miles\n" +
+
+      Math.floor(minutes/60) + " hr " +
+
+      minutes%60 + " min\n";
+
+    if (data.alternates) {
+
+      data.alternates.forEach((alt, i) => {
+
+        if (alt.trip && alt.trip.summary) {
+
+          result += "\nAlternative " + (i+1) + ": " +
+
+            alt.trip.summary.length.toFixed(1) +
+
+            " miles, " +
+
+            Math.round(alt.trip.summary.time/60) +
+
+            " minutes\n";
+
+        }
+
+      });
+
+    }
+
+    output.textContent =
+
+      result + "\nROUTE PREVIEW\n\n" +
+
+      directions.map((d,i) => (i+1)+". "+d).join("\n\n");
+
+    routeSpeech =
+
+      "Estimated truck route, " + distance +
+
+      " miles. Estimated travel time, " +
+
+      minutes + " minutes. " + directions.join(". ");
+
+  } catch (error) {
+
+    output.textContent = "Route unavailable: " + error.message;
+
+  } finally {
+
+    button.disabled = false;
+
+  }
+
+}
+
+function speakRoute() {
+
+  if (!routeSpeech) {
+
+    alert("Calculate a route first.");
+
+    return;
+
+  }
+
+  speechSynthesis.cancel();
+
+  const voice = new SpeechSynthesisUtterance(routeSpeech);
+
+  voice.lang = "en-US";
+
+  voice.rate = 0.95;
+
+  speechSynthesis.speak(voice);
+
+}
+
+</script>
+
+</body>
+
+</html>
